@@ -1,0 +1,67 @@
+# codeministry fork only: builds the image of the branch cm and publishes it.
+#
+# Image: ghcr.io/codeministry-io/hibiscus-server:<Hibiscus version>-cm.<run>
+#   arm64 only, built natively, one plain image manifest (no index, no provenance): every node of the
+#   cluster it runs on is arm64, and the scanner there reads single-platform images only without an index.
+# The upstream workflows Release and Build publish for encircle360-oss only and do not run in this fork.
+name: codeministry image
+
+on:
+  push:
+    branches: [cm]
+    paths: [Dockerfile, launcher/**, .github/workflows/build-codeministry-image.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeministry-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: github.repository == 'codeministry-io/hibiscus-server-image'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/codeministry-io/hibiscus-server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Version
+        id: version
+        run: |
+          hibiscus=$(sed -n 's/^ARG HIBISCUS_VERSION=//p' Dockerfile | head -1)
+          [ -n "$hibiscus" ] || { echo "::error::no HIBISCUS_VERSION in the Dockerfile"; exit 1; }
+          echo "version=${hibiscus}-cm.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker buildx build --load --platform linux/arm64 --provenance=false --sbom=false \
+            --build-arg VERSION="$VERSION" --file Dockerfile --tag "$IMAGE:$VERSION" .
+
+      - name: Image test
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./tests/image/run.sh "$IMAGE:$VERSION"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker push "$IMAGE:$VERSION"
+          echo "published $IMAGE:$VERSION" >> "$GITHUB_STEP_SUMMARY"

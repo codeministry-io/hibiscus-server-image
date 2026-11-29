@@ -7,16 +7,31 @@
 # Updating the package: change HIBISCUS_VERSION and HIBISCUS_SHA256 together. The value is the content of
 # the vendor's hibiscus-server-<version>.zip.SHA-256 file, and the workflow Signature checks the PGP
 # signature of the package that has it.
-ARG HIBISCUS_VERSION=2.12.4
-ARG HIBISCUS_SHA256=ffe6d7e149f03f2e60915592a35d9872a0660c01338f97167d5eb5866c6ec3bb
+#
+# codeministry fork: this branch builds the vendor's nightly package 2.13.0, which fetches credit card
+# transactions (DKKKU), with two corrections from forks laid over it until they are released upstream:
+#   - hbci4java: card transactions that are not finalized are reported as unbooked
+#   - Hibiscus: the balance job of a card account no longer takes the card job down
+# The vendor rebuilds the nightly daily and signs nothing, so the package of one day is kept as a release
+# asset of this fork and pinned by its checksum. Switch back to the vendor's signed release when 2.13 is out.
+ARG HIBISCUS_VERSION=2.13.0-nightly
+ARG HIBISCUS_SHA256=ca42775614ac9cebdb5fb4c3226ecda503bf7e82358705bf9ac8cc47beab4647
+ARG HIBISCUS_URL=https://github.com/codeministry-io/hibiscus-server-image/releases/download/vendor-2.13.0-nightly-20261129/hibiscus-server-2.13.0-nightly-20261129.zip
+ARG HBCI4JAVA_REF=47c5ca5e98ce308816ed9816534d09da1dedd046
+ARG HIBISCUS_REF=61bd54e621a2416c4363faa20634d3a415d257a5
 
 FROM eclipse-temurin:21-jdk-noble@sha256:dc333cdac241f073941f043792f2a2f9b790bfe7cd98ef2843c08880986708de AS build
 ARG HIBISCUS_VERSION
 ARG HIBISCUS_SHA256
+ARG HIBISCUS_URL
+ARG HBCI4JAVA_REF
+ARG HIBISCUS_REF
 
 ADD --checksum=sha256:${HIBISCUS_SHA256} \
-    https://www.willuhn.de/products/hibiscus-server/releases/hibiscus-server-${HIBISCUS_VERSION}.zip \
+    ${HIBISCUS_URL} \
     /build/hibiscus-server.zip
+ADD https://github.com/codeministry-io/hbci4java.git#${HBCI4JAVA_REF} /build/hbci4java
+ADD https://github.com/codeministry-io/hibiscus.git#${HIBISCUS_REF} /build/hibiscus
 
 WORKDIR /build/stage
 # The archive holds one top-level directory "hibiscus-server". The Windows binaries are not needed on Linux.
@@ -27,6 +42,24 @@ RUN jar xf /build/hibiscus-server.zip \
  && rm -rf hibiscus-server/lib/swt/win64 \
  && find hibiscus-server -type d -exec chmod 0755 {} + \
  && find hibiscus-server -type f -exec chmod 0644 {} +
+
+# The HBCI library from the fork replaces the one of the package; exactly one jar of it may be on the class path.
+RUN cd /build/hbci4java && ./gradlew --no-daemon --quiet jar \
+ && test "$(ls /build/stage/hibiscus-server/plugins/hibiscus/lib/hbci4j-core-*.jar | wc -l)" = 1 \
+ && rm /build/stage/hibiscus-server/plugins/hibiscus/lib/hbci4j-core-*.jar \
+ && cp build/libs/hbci4j-core-*.jar /build/stage/hibiscus-server/plugins/hibiscus/lib/ \
+ && chmod 0644 /build/stage/hibiscus-server/plugins/hibiscus/lib/hbci4j-core-*.jar
+
+# The two classes the Hibiscus fork changes are compiled against the package itself and replace their
+# counterparts in the plugin's jar; everything else of the plugin stays the vendor's.
+RUN cp=$(find /build/stage/hibiscus-server -name '*.jar' | tr '\n' ':') \
+ && mkdir /build/hibiscus-classes \
+ && javac -nowarn -encoding ISO-8859-1 -proc:none -d /build/hibiscus-classes -cp "$cp" \
+      /build/hibiscus/src/de/willuhn/jameica/hbci/server/BPDUtil.java \
+      /build/hibiscus/src/de/willuhn/jameica/hbci/synchronize/hbci/HBCISynchronizeJobKontoauszug.java \
+ && jar uf /build/stage/hibiscus-server/plugins/hibiscus/hibiscus.jar -C /build/hibiscus-classes . \
+ && jar tf /build/stage/hibiscus-server/plugins/hibiscus/hibiscus.jar | grep -q 'BPDUtil\$Query.class' \
+ && chmod 0644 /build/stage/hibiscus-server/plugins/hibiscus/hibiscus.jar
 
 COPY launcher/HibiscusLauncher.java /build/src/HibiscusLauncher.java
 RUN javac --release 21 -Xlint:all -Werror -d /build/launcher /build/src/HibiscusLauncher.java \
@@ -40,7 +73,7 @@ LABEL org.opencontainers.image.title="hibiscus-server" \
       org.opencontainers.image.description="Hibiscus Server (FinTS/HBCI banking server) from the vendor's release package, unofficial community image" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="GPL-2.0-or-later WITH Classpath-exception-2.0" \
-      org.opencontainers.image.source="https://github.com/encircle360-oss/hibiscus-server-image" \
+      org.opencontainers.image.source="https://github.com/codeministry-io/hibiscus-server-image" \
       org.opencontainers.image.url="https://github.com/encircle360-oss/hibiscus-server-image" \
       org.opencontainers.image.documentation="https://github.com/encircle360-oss/hibiscus-server-image#readme" \
       org.opencontainers.image.vendor="encircle360 GmbH" \
