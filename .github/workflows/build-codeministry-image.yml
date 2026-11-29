@@ -40,12 +40,21 @@ jobs:
           [ -n "$hibiscus" ] || { echo "::error::no HIBISCUS_VERSION in the Dockerfile"; exit 1; }
           echo "version=${hibiscus}-cm.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
+      # Built the way the upstream workflow Image builds it, so that the image test sees the same image.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          docker buildx build --load --platform linux/arm64 --provenance=false --sbom=false \
-            --build-arg VERSION="$VERSION" --file Dockerfile --tag "$IMAGE:$VERSION" .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/arm64
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+          no-cache: true
+          provenance: false
+          sbom: false
+          outputs: type=docker,name=${{ env.IMAGE }}:${{ steps.version.outputs.version }}
 
       - name: Image test
         env:
