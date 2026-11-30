@@ -33,6 +33,8 @@ env:
   BASE: cm
   LABEL: upstream-sync
   ASSIGNEE: codeministry
+  # A sync that changes these paths needs a new image (the paths of build-codeministry-image.yml).
+  IMAGE_PATHS: Dockerfile launcher .github/workflows/build-codeministry-image.yml
 
 jobs:
   sync:
@@ -41,6 +43,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write # push the mirror and cm when no UPSTREAM_SYNC_TOKEN is set
+      actions: write # start the image build, which a push with the workflow token does not
       issues: write # report a merge conflict
     steps:
       - name: Checkout cm
@@ -79,6 +82,7 @@ jobs:
             echo "- cm already contains upstream \`${UPSTREAM:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          echo "before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if ! git merge --no-ff --no-edit -m "Merge upstream $MIRROR ${UPSTREAM:0:7}" "$UPSTREAM"; then
             conflicts=$(git diff --name-only --diff-filter=U)
             git merge --abort
@@ -93,7 +97,27 @@ jobs:
           fi
           # A plain push, never forced: if cm moved since the checkout, the push fails and the next run retries.
           git push --quiet "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:cm
+          echo "merged=true" >> "$GITHUB_OUTPUT"
           echo "- merged upstream \`${UPSTREAM:0:7}\` into cm" >> "$GITHUB_STEP_SUMMARY"
+
+      # A push with UPSTREAM_SYNC_TOKEN starts build-codeministry-image.yml by itself; one with the workflow token
+      # does not, so the run starts it, and only when the merge changed what the image is built from.
+      - name: Start the image build
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_PAT: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+          BEFORE: ${{ steps.merge.outputs.before }}
+        run: |
+          read -ra paths <<< "$IMAGE_PATHS"
+          if [[ $HAS_PAT == true ]]; then
+            echo "pushed with UPSTREAM_SYNC_TOKEN; the push starts the image build"
+          elif git diff --quiet "$BEFORE" HEAD -- "${paths[@]}"; then
+            echo "- the merge changed nothing the image is built from" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh workflow run build-codeministry-image.yml --repo "$GITHUB_REPOSITORY" --ref cm
+            echo "- started build-codeministry-image.yml" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Report the conflict
         if: failure() && steps.merge.outputs.conflicts != ''
