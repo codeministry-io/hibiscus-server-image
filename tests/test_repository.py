@@ -14,6 +14,11 @@ DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 WORKFLOWS = sorted((ROOT / ".github").rglob("*.yml"))
 FINGERPRINT = "7314FBDE7D38EE5610D291B65A8ED9CFC0DB6C70"
 SOURCE_LIST = parse((ROOT / "sources.json").read_text(encoding="utf-8"))
+# codeministry fork: while the branch cm builds the vendor's unsigned nightly package (see the head of the
+# Dockerfile), the checks of the signed release, its documentation and its source list do not apply; the nightly
+# pin is checked instead. They apply again as soon as the Dockerfile pins a release.
+NIGHTLY = re.search(r"^ARG HIBISCUS_VERSION=\S+-nightly$", DOCKERFILE, re.MULTILINE) is not None
+release_only = pytest.mark.skipif(NIGHTLY, reason="the codeministry fork pins the vendor's nightly package")
 
 
 def read(name: str) -> str:
@@ -31,9 +36,23 @@ def development_pins() -> dict[str, str]:
 	return dict(re.findall(r"^([A-Za-z0-9._-]+)==(\S+)$", read("requirements-dev.txt"), re.MULTILINE))
 
 
+@release_only
 def test_the_dockerfile_pins_a_valid_package():
 	assert hibiscus_version(DOCKERFILE)
 	assert hibiscus_sha256(DOCKERFILE)
+
+
+@pytest.mark.skipif(not NIGHTLY, reason="only while the codeministry fork pins the vendor's nightly package")
+def test_the_nightly_package_and_the_fork_commits_are_pinned():
+	assert re.search(r"^ARG HIBISCUS_SHA256=[0-9a-f]{64}$", DOCKERFILE, re.MULTILINE)
+	url = re.search(r"^ARG HIBISCUS_URL=(\S+)$", DOCKERFILE, re.MULTILINE)
+	assert url and url[1].startswith(
+		"https://github.com/codeministry-io/hibiscus-server-image/releases/download/vendor-"
+	), "the nightly package is kept as a release asset of the fork"
+	for name in ("HBCI4JAVA_REF", "HIBISCUS_REF"):
+		assert re.search(rf"^ARG {name}=[0-9a-f]{{40}}$", DOCKERFILE, re.MULTILINE), (
+			f"{name} pins a full commit"
+		)
 
 
 def test_every_base_image_is_pinned_by_digest():
@@ -129,6 +148,7 @@ def test_every_action_is_pinned_by_commit_with_its_version():
 			)
 
 
+@release_only
 @pytest.mark.parametrize("name", ["README.md", "SOURCES.md", "docs/architektur.md"])
 def test_the_documentation_names_the_pinned_package(name):
 	# A new package changes the bundled components; the documentation follows by hand and is reviewed.
@@ -150,6 +170,7 @@ def cells(row: str) -> list[str]:
 	return [cell.strip() for cell in row.strip().strip("|").split("|")]
 
 
+@release_only
 def test_the_source_list_belongs_to_the_pinned_package():
 	# A new package needs a new source list; the list cannot follow the Dockerfile without a review.
 	version = hibiscus_version(DOCKERFILE)
