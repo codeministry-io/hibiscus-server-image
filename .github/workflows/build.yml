@@ -90,7 +90,13 @@ jobs:
           scan-category: ${{ matrix.scan-category }}
 
       - name: Write the summary
-        run: python -m hibiscus_image summary >> "$GITHUB_STEP_SUMMARY"
+        # codeministry fork: the summary names the vendor's signed release; the nightly the fork pins has none.
+        run: |
+          if grep -qE '^ARG HIBISCUS_VERSION=\S+-nightly$' Dockerfile; then
+            echo "Nightly package of the codeministry fork, see the head of the Dockerfile." >> "$GITHUB_STEP_SUMMARY"
+          else
+            python -m hibiscus_image summary >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   build:
     name: Build, test and push (${{ matrix.arch }})
