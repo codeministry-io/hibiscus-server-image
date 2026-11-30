@@ -26,7 +26,10 @@ ARG HIBISCUS_SHA256
 ARG HIBISCUS_URL
 ARG HBCI4JAVA_REF
 ARG HIBISCUS_REF
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# The package is a remote file pinned by its checksum; hadolint takes the address in a variable for a local path.
+# hadolint ignore=DL3020
 ADD --checksum=sha256:${HIBISCUS_SHA256} \
     ${HIBISCUS_URL} \
     /build/hibiscus-server.zip
@@ -44,8 +47,9 @@ RUN jar xf /build/hibiscus-server.zip \
  && find hibiscus-server -type f -exec chmod 0644 {} +
 
 # The HBCI library from the fork replaces the one of the package; exactly one jar of it may be on the class path.
-RUN cd /build/hbci4java && ./gradlew --no-daemon --quiet jar \
- && test "$(ls /build/stage/hibiscus-server/plugins/hibiscus/lib/hbci4j-core-*.jar | wc -l)" = 1 \
+WORKDIR /build/hbci4java
+RUN ./gradlew --no-daemon --quiet jar \
+ && test "$(find /build/stage/hibiscus-server/plugins/hibiscus/lib -name 'hbci4j-core-*.jar' | wc -l)" = 1 \
  && rm /build/stage/hibiscus-server/plugins/hibiscus/lib/hbci4j-core-*.jar \
  && cp build/libs/hbci4j-core-*.jar /build/stage/hibiscus-server/plugins/hibiscus/lib/ \
  && chmod 0644 /build/stage/hibiscus-server/plugins/hibiscus/lib/hbci4j-core-*.jar
@@ -58,7 +62,7 @@ RUN cp=$(find /build/stage/hibiscus-server -name '*.jar' | tr '\n' ':') \
       /build/hibiscus/src/de/willuhn/jameica/hbci/server/BPDUtil.java \
       /build/hibiscus/src/de/willuhn/jameica/hbci/synchronize/hbci/HBCISynchronizeJobKontoauszug.java \
  && jar uf /build/stage/hibiscus-server/plugins/hibiscus/hibiscus.jar -C /build/hibiscus-classes . \
- && jar tf /build/stage/hibiscus-server/plugins/hibiscus/hibiscus.jar | grep -q 'BPDUtil\$Query.class' \
+ && jar tf /build/stage/hibiscus-server/plugins/hibiscus/hibiscus.jar | grep -qF "BPDUtil\$Query.class" \
  && chmod 0644 /build/stage/hibiscus-server/plugins/hibiscus/hibiscus.jar
 
 COPY launcher/HibiscusLauncher.java /build/src/HibiscusLauncher.java
