@@ -8,17 +8,19 @@
 # the vendor's hibiscus-server-<version>.zip.SHA-256 file, and the workflow Signature checks the PGP
 # signature of the package that has it.
 #
-# codeministry fork: this branch builds the vendor's nightly package 2.13.0, which fetches credit card
-# transactions (DKKKU), with two corrections from forks laid over it until they are released upstream:
+# codeministry fork: this branch builds the vendor's nightly package 2.15.0 of 2026-12-20, which fetches credit
+# card transactions (DKKKU) and keeps further identical transactions of one fetch (duplicate detection, #168),
+# with two corrections from forks laid over it until they are released upstream:
 #   - hbci4java: card transactions that are not finalized are reported as unbooked
 #   - Hibiscus: the balance job of a card account no longer takes the card job down
 # The vendor rebuilds the nightly daily and signs nothing, so the package of one day is kept as a release
-# asset of this fork and pinned by its checksum. Switch back to the vendor's signed release when 2.13 is out.
-ARG HIBISCUS_VERSION=2.13.0-nightly
-ARG HIBISCUS_SHA256=ca42775614ac9cebdb5fb4c3226ecda503bf7e82358705bf9ac8cc47beab4647
-ARG HIBISCUS_URL=https://github.com/codeministry-io/hibiscus-server-image/releases/download/vendor-2.13.0-nightly-20261129/hibiscus-server-2.13.0-nightly-20261129.zip
-ARG HBCI4JAVA_REF=47c5ca5e98ce308816ed9816534d09da1dedd046
-ARG HIBISCUS_REF=61bd54e621a2416c4363faa20634d3a415d257a5
+# asset of this fork and pinned by its checksum. The signed release 2.14.0 lacks #168; switch back to the
+# vendor's signed release when one carries it.
+ARG HIBISCUS_VERSION=2.15.0-nightly
+ARG HIBISCUS_SHA256=29e61ae84e96abd2a1255a3f14d2a5f3ddfc5beb3e73e03554b42afce685e7c6
+ARG HIBISCUS_URL=https://github.com/codeministry-io/hibiscus-server-image/releases/download/vendor-2.15.0-nightly-20261220/hibiscus-server-2.15.0-nightly-20261220.zip
+ARG HBCI4JAVA_REF=8105c31dadf76c2a05bf5fab25064b1c4e9c1dec
+ARG HIBISCUS_REF=cb05ad100c2321f5468d8d07609607be522bf05b
 
 FROM eclipse-temurin:21-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1 AS build
 ARG HIBISCUS_VERSION
